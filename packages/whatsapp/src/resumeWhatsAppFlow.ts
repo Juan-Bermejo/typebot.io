@@ -140,6 +140,19 @@ export const resumeWhatsAppFlow = async ({
     block,
   });
 
+  const originalRecipient = 
+    receivedMessages[0].from || receivedMessages[0].from_user_id || "";
+
+  const testRewriteEnabled =
+    process.env.WHATSAPP_TEST_REWRITE_ENABLED === "true";
+  const testFrom = process.env.WHATSAPP_TEST_FROM;
+  const testTo = process.env.WHATSAPP_TEST_TO;
+
+  const recipient =
+    testRewriteEnabled && testFrom === originalRecipient && testTo
+      ? testTo
+      : originalRecipient;
+
   await withSessionStore(sessionId, async (sessionStore) => {
     const {
       input,
@@ -149,7 +162,7 @@ export const resumeWhatsAppFlow = async ({
       newSessionState,
       isWaitingForWebhook,
     } = await resumeFlowAndSendWhatsAppMessages({
-      to: receivedMessages[0].from || receivedMessages[0].from_user_id || "",
+      to: recipient,
       messageId: receivedMessages[0].id,
       credentials,
       isSessionExpired,
