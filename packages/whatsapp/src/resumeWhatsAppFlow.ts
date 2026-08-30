@@ -88,7 +88,67 @@ export const resumeWhatsAppFlow = async ({
       receivedPhoneNumberId: phoneNumberId,
     });
 
+  let shouldRestartAfterHandoff = false;
+
+  if (
+    process.env.WHATSAPP_HANDOFF_ENABLED === "true" &&
+    redis
+  ) {
+    const originalIncomingPhone =
+      receivedMessages[0].from || receivedMessages[0].from_user_id || "";
+  
+    const handoffPhone =
+      process.env.WHATSAPP_TEST_REWRITE_ENABLED === "true" &&
+      process.env.WHATSAPP_TEST_FROM === originalIncomingPhone &&
+      process.env.WHATSAPP_TEST_TO
+        ? process.env.WHATSAPP_TEST_TO
+        : originalIncomingPhone;
+  
+    const handoffKey = `wa:handoff:${handoffPhone}`;
+  
+    const handoffMode = await redis.get(handoffKey);
+  
+    if (handoffMode === "human") {
+      const incomingText =
+        receivedMessages[0].type === "text"
+          ? receivedMessages[0].text.body
+          : "";
+  
+      const normalize = (value: string) =>
+        value
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .trim()
+          .toLowerCase();
+  
+      const resumeKeywords = (
+        process.env.WHATSAPP_HANDOFF_RESUME_KEYWORDS ??
+        "menu,alma,volver al bot"
+      )
+        .split(",")
+        .map(normalize);
+  
+      if (resumeKeywords.includes(normalize(incomingText))) {
+        await redis.del(handoffKey);
+        shouldRestartAfterHandoff = true;
+  
+        console.info(
+          `[WA HANDOFF] Bot resumed for ${handoffPhone.slice(-4)}`,
+        );
+      } else {
+        console.info(
+          `[WA HANDOFF] Human mode active for ${handoffPhone.slice(-4)}, bot skipped`,
+        );
+        return;
+      }
+    }
+  }
+
   let session = await getSession(sessionId);
+
+  if (shouldRestartAfterHandoff) {
+    session = null;
+  }
 
   if (session && !session.state) {
     if (
